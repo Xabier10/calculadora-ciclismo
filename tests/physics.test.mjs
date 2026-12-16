@@ -5,7 +5,9 @@ import {
   cdaFromPowerAndSpeed,
   climbFromPower,
   climbFromTime,
+  climbSegmentsFromPower,
   formatDuration,
+  formatSignedDuration,
   gradePercentFromClimb,
   parseDecimal,
   parseDuration,
@@ -357,5 +359,58 @@ describe("entradas", () => {
       assert.ok(result.error.length > 0);
       assert.equal(JSON.stringify(result).includes("NaN"), false);
     }
+  });
+});
+
+describe("puerto por tramos", () => {
+  const base = {
+    riderMassKg: 75,
+    bikeMassKg: 9,
+    altitudeM: 0,
+    windHeadKmh: 0,
+    etaPercent: 3,
+    crr: 0.00363,
+    cda: 0.25,
+    powerW: 250,
+  };
+
+  it("un solo tramo da lo mismo que el puerto normal", () => {
+    const one = climbSegmentsFromPower({ ...base, segments: [{ distanceKm: 10, elevationM: 800 }] });
+    const plain = climbFromPower({ ...base, distanceKm: 10, elevationM: 800 });
+    assert.equal(one.ok, true);
+    assert.ok(Math.abs(one.timeSeconds - plain.timeSeconds) < 1e-9);
+    assert.ok(Math.abs(one.Pwheel - plain.Pwheel) < 1e-9);
+    assert.ok(Math.abs(one.averageTimeSeconds - plain.timeSeconds) < 1e-9);
+  });
+
+  it("suma tiempos, y un puerto irregular tarda más que su media", () => {
+    const segments = [
+      { distanceKm: 3, elevationM: 150 },
+      { distanceKm: 4, elevationM: 440 },
+      { distanceKm: 3, elevationM: 210 },
+    ];
+    const result = climbSegmentsFromPower({ ...base, segments });
+    assert.equal(result.ok, true);
+    const sum = result.segments.reduce((total, s) => total + s.timeSeconds, 0);
+    assert.ok(Math.abs(result.timeSeconds - sum) < 1e-9);
+    assert.equal(result.distanceKm, 10);
+    assert.equal(result.elevationM, 800);
+    assert.ok(result.timeSeconds > result.averageTimeSeconds);
+    // La potencia media en rueda es la de la potencia constante.
+    assert.ok(Math.abs(result.Pwheel - 250 * 0.97) < 1e-6);
+  });
+
+  it("dice qué tramo falla", () => {
+    const result = climbSegmentsFromPower({ ...base, segments: [{ distanceKm: 1, elevationM: 50 }, { distanceKm: 0, elevationM: 10 }] });
+    assert.equal(result.ok, false);
+    assert.match(result.error, /^Tramo 2:/);
+    assert.equal(climbSegmentsFromPower({ ...base, segments: [] }).ok, false);
+  });
+
+  it("formatea diferencias de tiempo con signo", () => {
+    assert.equal(formatSignedDuration(42), "+0:42");
+    assert.equal(formatSignedDuration(-65), "−1:05");
+    assert.equal(formatSignedDuration(3723), "+1:02:03");
+    assert.equal(formatSignedDuration(0.3), "±0:00");
   });
 });
