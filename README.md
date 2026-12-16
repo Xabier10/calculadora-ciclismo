@@ -15,7 +15,30 @@ Cuatro modos, con los mismos parámetros de fondo (masas, altitud, viento, pérd
 3. **P → v.** Potencia y CdA a velocidad.
 4. **CdA.** Potencia y velocidad a CdA.
 
-El Crr se elige entre Ordu DK (0,00561), Ordu EUS (0,0057), GP5000 (0,00363), GP5000 TT (0,00252) o un valor manual. Todo se recalcula al escribir y se guarda en `localStorage`. **Restablecer** vuelve a los valores de fábrica.
+En **Puerto** hay un tercer submodo, **Por tramos**: varios tramos con su distancia y desnivel a potencia constante. Da el tiempo total, la tabla por tramo y cuánto difiere del tiempo calculado con la pendiente media (en un puerto irregular, la media engaña).
+
+El Crr se elige entre Ordu DK (0,00561), Ordu EUS (0,0057), GP5000 (0,00363), GP5000 TT (0,00252) o un valor manual. Todo se recalcula al escribir y se guarda en `localStorage`. **Restablecer** vuelve a los valores de fábrica (sin borrar perfiles ni puertos guardados).
+
+Además:
+
+- **±** junto a viento, pendiente, altitud y desnivel: el teclado numérico del iPhone no tiene signo menos.
+- **Comparar con B**: cambia ciclista, bici, CdA, Crr o potencia y muestra la diferencia de tiempo, vatios, velocidad o CdA.
+- **Perfiles** (en Parámetros): guardan masas, CdA, cubierta y pérdidas. **Mis puertos**: guardan distancia y desnivel, o los tramos.
+- **Compartir enlace**: el cálculo va en la dirección (`#v=1&m=…`), sin perfiles ni puertos guardados.
+
+## Copia en iCloud y otros dispositivos
+
+**Exportar** genera `calculadora-ciclismo.json` con todo: casillas, tramos, perfiles y puertos guardados. En el iPhone abre la hoja de compartir: elige **Guardar en Archivos → iCloud Drive** y, si ya existe, **Sustituir**. Así en iCloud queda siempre un único archivo, el último. En otro dispositivo (iPhone, iPad o Mac), **Importar** y elige ese archivo.
+
+La app avisa cuando hay cambios sin exportar (punto en el botón y el texto «Hay cambios desde la última copia»). Al importar compara fechas y advierte si en el dispositivo hay cambios más recientes que la copia.
+
+No se sincroniza sola: una web estática sin servidor no puede escribir en iCloud por su cuenta. Safari no deja a las webs acceder a iCloud Drive sin que tú elijas el archivo cada vez.
+
+## Actualizaciones
+
+El service worker pide primero la red (con 3 s de margen) y, sin cobertura, usa la copia guardada. Cada respuesta renueva la copia, así que lo que se publica en `main` llega solo en la siguiente apertura, sin subir ningún número de versión. Si la app llevaba rato abierta en segundo plano, al volver compara los archivos y muestra **Hay una versión nueva · Recargar**.
+
+Si se añade un archivo nuevo (un módulo, un icono), hay que listarlo en `ASSETS` de `sw.js`. Un test lo comprueba.
 
 ## Fórmulas
 
@@ -88,12 +111,15 @@ La diferencia de velocidad es unas diezmilésimas de km/h: el redondeo a 2 decim
 3. Elige **Añadir a pantalla de inicio**.
 4. Ábrela desde el icono. Tras la primera carga funciona sin cobertura: el service worker guarda HTML, CSS, JavaScript, manifiesto e iconos.
 
+Los datos de la app instalada y los de Safari no se comparten (iOS los guarda por separado). Para pasarlos, Exportar en uno e Importar en el otro.
+
 Hace falta iOS con service workers (Safari 11.3 o posterior; la instalación como app queda más redonda en versiones recientes).
 
 ## Tests
 
 ```bash
-node --test
+node --test          # física, estado guardado, exportar/importar, enlaces y lista del service worker
+npm run test:e2e     # navegador real con Playwright (hace falta tenerlo instalado)
 ```
 
-Sin dependencias. `package.json` solo marca el proyecto como módulo ES para que Node importe `physics.js`.
+Sin dependencias en la app. GitHub Actions ejecuta las dos pruebas en cada push (`.github/workflows/tests.yml`).

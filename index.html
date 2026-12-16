@@ -16,7 +16,7 @@
     <title>Calculadora Ciclismo</title>
     <link rel="manifest" href="manifest.json" />
     <link rel="apple-touch-icon" href="icon-180.png" />
-    <link rel="icon" href="icon-180.png" type="image/png" />
+    <link rel="icon" href="icon-192.png" type="image/png" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body data-mode="puerto" data-sub="power" data-kind="power">
@@ -37,6 +37,11 @@
       </div>
     </header>
 
+    <div class="banner" id="update-banner" role="status" hidden>
+      <span>Hay una versión nueva de la app.</span>
+      <button type="button" id="update-reload">Recargar</button>
+    </div>
+
     <main>
       <div class="tabs" role="tablist" aria-label="Modo de cálculo">
         <button type="button" class="tab" role="tab" id="tab-puerto" data-mode="puerto" aria-controls="panel-puerto" aria-selected="true">
@@ -54,12 +59,22 @@
       </div>
 
       <section class="panel panel-puerto" id="panel-puerto" role="tabpanel" aria-labelledby="tab-puerto">
-        <div class="switch" role="group" aria-label="Qué quieres calcular">
+        <div class="switch switch-3" role="group" aria-label="Qué quieres calcular">
           <button type="button" data-sub="power" aria-pressed="true">Con potencia</button>
           <button type="button" data-sub="time" aria-pressed="false">Con tiempo</button>
+          <button type="button" data-sub="segments" aria-pressed="false">Por tramos</button>
         </div>
-        <div class="grid-2">
-          <div class="field">
+        <div class="library" aria-label="Puertos guardados">
+          <div class="control control-select">
+            <select id="climb-select" aria-label="Puertos guardados">
+              <option value="">Mis puertos</option>
+            </select>
+          </div>
+          <button type="button" class="small-button" id="climb-save">Guardar</button>
+          <button type="button" class="small-button" id="climb-delete" aria-label="Borrar el puerto elegido">Borrar</button>
+        </div>
+        <div class="grid-2 only-single">
+            <div class="field">
             <label for="puerto-distance">Distancia</label>
             <div class="control">
               <input id="puerto-distance" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="10" />
@@ -69,10 +84,18 @@
           <div class="field">
             <label for="puerto-elevation">Desnivel</label>
             <div class="control">
+              <button type="button" class="sign" data-sign-for="puerto-elevation" aria-label="Cambiar signo de desnivel">±</button>
               <input id="puerto-elevation" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="800" />
               <span class="unit">m</span>
             </div>
           </div>
+        </div>
+        <div class="only-segments">
+          <ol class="segments" id="segments" aria-label="Tramos"></ol>
+          <button type="button" class="small-button wide" id="segment-add">Añadir tramo</button>
+          <p class="hint" id="segments-total"></p>
+        </div>
+        <div class="grid-2">
           <div class="field">
             <label for="puerto-mass-rider">Ciclista</label>
             <div class="control">
@@ -93,22 +116,22 @@
             <button type="button" data-kind="power" aria-pressed="true">Vatios</button>
             <button type="button" data-kind="wkg" aria-pressed="false">W/kg</button>
           </div>
-          <div class="grid-2">
-            <div class="field">
-              <label for="puerto-power">Potencia</label>
-              <div class="control">
-                <input id="puerto-power" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="250" />
-                <span class="unit">W</span>
-              </div>
-            </div>
-            <div class="field">
-              <label for="puerto-wkg">W/kg</label>
-              <div class="control">
-                <input id="puerto-wkg" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="3,333" readonly tabindex="-1" />
-                <span class="unit">W/kg</span>
-              </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="puerto-power">Potencia</label>
+            <div class="control">
+              <input id="puerto-power" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="250" />
+              <span class="unit">W</span>
             </div>
           </div>
+          <div class="field">
+            <label for="puerto-wkg">W/kg</label>
+            <div class="control">
+              <input id="puerto-wkg" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="3,333" readonly tabindex="-1" />
+              <span class="unit">W/kg</span>
+            </div>
+          </div>
+        </div>
         </div>
         <div class="field only-time">
           <label for="puerto-time">Tiempo objetivo</label>
@@ -116,7 +139,8 @@
             <input id="puerto-time" inputmode="text" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="mm:ss o h:mm:ss" value="45:00" />
           </div>
         </div>
-        <p class="hint">La pendiente del puerto sale de la distancia y el desnivel. El viento y el CdA están en Parámetros.</p>
+        <p class="hint only-single">La pendiente del puerto sale de la distancia y el desnivel. El viento y el CdA están en Parámetros.</p>
+        <p class="hint only-segments">Cada tramo se calcula con su pendiente a la misma potencia. Usa ± para tramos de bajada.</p>
       </section>
 
       <section class="panel panel-v2p" id="panel-v2p" role="tabpanel" aria-labelledby="tab-v2p" hidden>
@@ -142,7 +166,7 @@
           <div class="field">
             <label for="p2v-cda">CdA</label>
             <div class="control">
-              <input id="p2v-cda" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="0.25" />
+              <input id="p2v-cda" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="0,25" />
               <span class="unit">m²</span>
             </div>
           </div>
@@ -170,91 +194,171 @@
         <p class="hint">Despeja el CdA que explica esa potencia a esa velocidad. No cambia el CdA de Parámetros.</p>
       </section>
 
-      <section class="result" id="result" aria-live="polite"></section>
+      <section class="result" id="result" aria-label="Resultado"></section>
+      <p class="visually-hidden" id="announce" aria-live="polite"></p>
 
-      <details class="params" id="params">
+      <details class="card" id="compare">
         <summary>
-          <span>Parámetros</span>
-          <span class="air-chip" id="air-chip">ρ —</span>
+          <span class="summary-text">
+            <span class="summary-title">Comparar con B</span>
+            <span class="summary-line" id="compare-summary">Cambia un dato y mira la diferencia</span>
+          </span>
+          <span class="chip" id="compare-chip" hidden></span>
         </summary>
-        <div class="params-body">
-          <div class="grid-2">
-            <div class="field">
-              <label for="mass-rider">Ciclista</label>
-              <div class="control">
-                <input id="mass-rider" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="75" />
-                <span class="unit">kg</span>
-              </div>
-            </div>
-            <div class="field">
-              <label for="mass-bike">Bici</label>
-              <div class="control">
-                <input id="mass-bike" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="9" />
-                <span class="unit">kg</span>
-              </div>
-            </div>
-            <div class="field">
-              <label for="altitude">Altitud</label>
-              <div class="control">
-                <input id="altitude" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="0" />
-                <span class="unit">m</span>
-              </div>
-            </div>
-            <div class="field">
-              <label for="grade">Pendiente</label>
-              <div class="control">
-                <input id="grade" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="0" />
-                <span class="unit">%</span>
-              </div>
-            </div>
-            <div class="field">
-              <label for="wind">Viento en contra</label>
-              <div class="control">
-                <input id="wind" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="0" />
-                <span class="unit">km/h</span>
-              </div>
-            </div>
-            <div class="field">
-              <label for="eta">Pérdidas η</label>
-              <div class="control">
-                <input id="eta" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="3" />
-                <span class="unit">%</span>
-              </div>
-            </div>
-            <div class="field">
-              <label for="cda">CdA</label>
-              <div class="control">
-                <input id="cda" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="0.25" />
-                <span class="unit">m²</span>
-              </div>
-            </div>
-            <div class="field">
-              <label for="crr-preset">Cubierta</label>
-              <div class="control control-select">
-                <select id="crr-preset">
-                  <option value="ordu-dk">Ordu DK</option>
-                  <option value="ordu-eus">Ordu EUS</option>
-                  <option value="gp5000" selected>GP5000</option>
-                  <option value="gp5000-tt">GP5000 TT</option>
-                  <option value="manual">Manual</option>
-                </select>
-              </div>
+        <div class="card-body">
+          <p class="hint">B es lo mismo que arriba salvo lo que pongas aquí. Deja en blanco lo que no cambie.</p>
+        <div class="grid-2">
+          <div class="field">
+            <label for="cmp-mass-rider">Ciclista B</label>
+            <div class="control">
+              <input id="cmp-mass-rider" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="" />
+              <span class="unit">kg</span>
             </div>
           </div>
           <div class="field">
+            <label for="cmp-mass-bike">Bici B</label>
+            <div class="control">
+              <input id="cmp-mass-bike" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="" />
+              <span class="unit">kg</span>
+            </div>
+          </div>
+          <div class="field">
+            <label for="cmp-cda">CdA B</label>
+            <div class="control">
+              <input id="cmp-cda" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="" />
+              <span class="unit">m²</span>
+            </div>
+          </div>
+          <div class="field">
+            <label for="cmp-crr">Crr B</label>
+            <div class="control">
+              <input id="cmp-crr" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="cmp-power">Potencia B</label>
+            <div class="control">
+              <input id="cmp-power" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="" />
+              <span class="unit">W</span>
+            </div>
+          </div>
+        </div>
+          <div class="compare-result" id="compare-result"></div>
+          <button type="button" class="small-button wide" id="compare-clear">Vaciar B</button>
+        </div>
+      </details>
+
+      <details class="card" id="params">
+        <summary>
+          <span class="summary-text">
+            <span class="summary-title">Parámetros</span>
+            <span class="summary-line" id="params-summary">ρ —</span>
+          </span>
+        </summary>
+        <div class="card-body">
+          <div class="library" aria-label="Perfiles">
+            <div class="control control-select">
+              <select id="profile-select" aria-label="Perfil de ciclista y bici">
+                <option value="">Sin perfil</option>
+              </select>
+            </div>
+            <button type="button" class="small-button" id="profile-save">Guardar</button>
+            <button type="button" class="small-button" id="profile-delete" aria-label="Borrar el perfil elegido">Borrar</button>
+          </div>
+          <p class="hint profile-hint">Un perfil guarda masas, CdA, cubierta y pérdidas.</p>
+        <div class="grid-2">
+          <div class="field">
+            <label for="mass-rider">Ciclista</label>
+            <div class="control">
+              <input id="mass-rider" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="75" />
+              <span class="unit">kg</span>
+            </div>
+          </div>
+          <div class="field">
+            <label for="mass-bike">Bici</label>
+            <div class="control">
+              <input id="mass-bike" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="9" />
+              <span class="unit">kg</span>
+            </div>
+          </div>
+          <div class="field">
+            <label for="altitude">Altitud</label>
+            <div class="control">
+              <button type="button" class="sign" data-sign-for="altitude" aria-label="Cambiar signo de altitud">±</button>
+              <input id="altitude" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="0" />
+              <span class="unit">m</span>
+            </div>
+          </div>
+          <div class="field">
+            <label for="grade">Pendiente</label>
+            <div class="control">
+              <button type="button" class="sign" data-sign-for="grade" aria-label="Cambiar signo de pendiente">±</button>
+              <input id="grade" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="0" />
+              <span class="unit">%</span>
+            </div>
+          </div>
+          <div class="field">
+            <label for="wind">Viento en contra</label>
+            <div class="control">
+              <button type="button" class="sign" data-sign-for="wind" aria-label="Cambiar signo de viento en contra">±</button>
+              <input id="wind" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="0" />
+              <span class="unit">km/h</span>
+            </div>
+          </div>
+          <div class="field">
+            <label for="eta">Pérdidas η</label>
+            <div class="control">
+              <input id="eta" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="3" />
+              <span class="unit">%</span>
+            </div>
+          </div>
+          <div class="field">
+            <label for="cda">CdA</label>
+            <div class="control">
+              <input id="cda" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="0,25" />
+              <span class="unit">m²</span>
+            </div>
+          </div>
+          <div class="field">
+            <label for="crr-preset">Cubierta</label>
+            <div class="control control-select">
+              <select id="crr-preset">
+                <option value="ordu-dk">Ordu DK</option>
+                <option value="ordu-eus">Ordu EUS</option>
+                <option value="gp5000" selected>GP5000</option>
+                <option value="gp5000-tt">GP5000 TT</option>
+                <option value="manual">Manual</option>
+              </select>
+            </div>
+          </div>
+        </div>
+          <div class="field">
             <label for="crr">Crr</label>
             <div class="control">
-              <input id="crr" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="0.00363" readonly tabindex="-1" />
+              <input id="crr" inputmode="decimal" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" value="0,00363" readonly tabindex="-1" />
             </div>
           </div>
           <p class="hint" id="air-line">Densidad del aire: —</p>
-          <p class="hint">Viento positivo es en contra; negativo, a favor. En Puerto la pendiente de arriba no se usa: se calcula con la distancia y el desnivel. La potencia del ciclista es la de la rueda dividida por (1 − η/100).</p>
+          <p class="hint">Viento positivo es en contra; con ± lo pones a favor. En Puerto la pendiente está desactivada: se calcula con la distancia y el desnivel. La potencia del ciclista es la de la rueda dividida por (1 − η/100).</p>
         </div>
       </details>
+
+      <section class="card sync" aria-labelledby="sync-title">
+        <h2 class="summary-title" id="sync-title">Copia y compartir</h2>
+        <p class="summary-line" id="sync-status">Sin exportar todavía.</p>
+        <div class="actions">
+          <button type="button" class="small-button" id="export">Exportar</button>
+          <button type="button" class="small-button" id="import">Importar</button>
+          <button type="button" class="small-button" id="share">Compartir enlace</button>
+        </div>
+        <p class="hint">Exportar guarda todo (datos, perfiles y puertos) en <b>calculadora-ciclismo.json</b>. En el iPhone elige «Guardar en Archivos» → iCloud Drive y sustituye el anterior; en otro dispositivo, Importar y elige ese archivo.</p>
+        <input type="file" id="import-file" accept="application/json,.json" hidden />
+      </section>
 
       <button type="button" class="reset" id="reset">Restablecer</button>
       <p class="footer" id="sw-status">Los cálculos se hacen en el teléfono. No se envía nada.</p>
     </main>
+    <div class="toast" id="toast" role="status" hidden></div>
     <noscript>
       <p class="error">Activa JavaScript para calcular. La página no envía datos a ningún servidor.</p>
     </noscript>

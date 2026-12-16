@@ -426,3 +426,80 @@ export function climbFromTime(params) {
     Pwheel: power.Pwheel,
   };
 }
+
+/**
+ * Puerto por tramos a potencia constante.
+ * Cada tramo se resuelve con su propia pendiente; el tiempo total es la
+ * suma. Las potencias de rodadura, gravedad y aero son medias ponderadas
+ * por el tiempo de cada tramo (energía / tiempo).
+ * Además devuelve el tiempo que saldría con la pendiente media, para ver
+ * cuánto engaña la media en un puerto irregular.
+ */
+export function climbSegmentsFromPower(params) {
+  const { segments } = params;
+  if (!Array.isArray(segments) || segments.length === 0) return fail("Añade al menos un tramo.");
+  if (segments.length > 50) return fail("Como mucho 50 tramos.");
+  const rows = [];
+  let distanceKm = 0;
+  let elevationM = 0;
+  let timeSeconds = 0;
+  const energy = { Proll: 0, Pgrav: 0, Paero: 0, Pwheel: 0 };
+  let first = null;
+  for (const [index, segment] of segments.entries()) {
+    const result = climbFromPower({
+      ...params,
+      distanceKm: segment?.distanceKm,
+      elevationM: segment?.elevationM,
+    });
+    if (!result.ok) return fail(`Tramo ${index + 1}: ${result.error}`);
+    first ??= result;
+    rows.push({
+      distanceKm: result.distanceKm,
+      elevationM: result.elevationM,
+      gradePercent: result.gradePercent,
+      vKmh: result.vKmh,
+      timeSeconds: result.timeSeconds,
+    });
+    distanceKm += result.distanceKm;
+    elevationM += result.elevationM;
+    timeSeconds += result.timeSeconds;
+    for (const key of Object.keys(energy)) energy[key] += result[key] * result.timeSeconds;
+  }
+  if (distanceKm > 1000) return fail("La distancia total tiene que ser como mucho 1000 km.");
+  const hours = timeSeconds / 3600;
+  const average = climbFromPower({ ...params, distanceKm, elevationM });
+  const out = {
+    ok: true,
+    segments: rows,
+    distanceKm,
+    elevationM,
+    gradePercent: gradePercentFromClimb(distanceKm, elevationM),
+    timeSeconds,
+    vKmh: distanceKm / hours,
+    vam: elevationM / hours,
+    powerW: first.powerW,
+    wkg: first.wkg,
+    rho: first.rho,
+    atmosphere: first.atmosphere,
+    averageTimeSeconds: average.ok ? average.timeSeconds : null,
+  };
+  for (const key of Object.keys(energy)) out[key] = energy[key] / timeSeconds;
+  if (![out.vKmh, out.vam, out.Pwheel].every(Number.isFinite)) {
+    return fail("No se pudo calcular el puerto por tramos.");
+  }
+  return out;
+}
+
+/** Diferencia de tiempo con signo: «+0:42», «−1:05», «+1:02:03». */
+export function formatSignedDuration(seconds) {
+  if (!Number.isFinite(seconds)) return null;
+  const rounded = Math.round(seconds);
+  const sign = rounded > 0 ? "+" : rounded < 0 ? "−" : "±";
+  const abs = Math.abs(rounded);
+  const hours = Math.floor(abs / 3600);
+  const minutes = Math.floor((abs % 3600) / 60);
+  const secs = String(abs % 60).padStart(2, "0");
+  return hours > 0
+    ? `${sign}${hours}:${String(minutes).padStart(2, "0")}:${secs}`
+    : `${sign}${minutes}:${secs}`;
+}
