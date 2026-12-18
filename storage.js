@@ -5,7 +5,7 @@
  * Sin DOM: se puede probar con node --test.
  */
 
-import { CRR_PRESETS } from "./physics.js";
+import { CRR_PRESETS, cdaFromPowerAndSpeed, parseDecimal } from "./physics.js";
 
 export const STORAGE_KEY = "calculadora-ciclismo";
 export const EXPORT_APP = "calculadora-ciclismo";
@@ -44,6 +44,11 @@ export const FIELD_IDS = [
 ];
 
 const TEXT_FIELD_IDS = new Set(["puerto-time", "crr-preset"]);
+
+/** Lo que se guarda de cada prueba de CdA: la potencia y velocidad medias y las condiciones de ese día. */
+export const TEST_FIELD_IDS = ["cda-power", "cda-speed", "mass-rider", "mass-bike", "altitude", "grade", "wind", "eta", "crr"];
+export const MAX_TESTS = 500;
+const MAX_NOTE = 80;
 
 /** Lo que guarda un perfil de ciclista y bici. */
 export const PROFILE_FIELD_IDS = ["mass-rider", "mass-bike", "cda", "crr-preset", "crr", "eta"];
@@ -98,6 +103,7 @@ export function defaultState() {
     segments: DEFAULTS.segments.map((segment) => ({ ...segment })),
     profiles: [],
     climbs: [],
+    tests: [],
     updatedAt: 0,
     exportedAt: 0,
   };
@@ -174,6 +180,41 @@ function cleanClimb(item) {
   return segments ? { segments } : null;
 }
 
+function cleanTest(item) {
+  if (!isRecord(item) || !isRecord(item.fields)) return null;
+  if (typeof item.id !== "string" || !/^[a-z0-9-]{1,24}$/.test(item.id)) return null;
+  if (typeof item.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(item.date)) return null;
+  if (Number.isNaN(Date.parse(`${item.date}T00:00:00Z`))) return null;
+  const fields = {};
+  for (const id of TEST_FIELD_IDS) {
+    const value = cleanField(id, item.fields[id]);
+    if (value == null) return null;
+    fields[id] = value;
+  }
+  const note = typeof item.note === "string" ? item.note.trim().replace(/\s+/g, " ").slice(0, MAX_NOTE) : "";
+  return { id: item.id, date: item.date, note, fields };
+}
+
+/** Pruebas válidas, sin repetir id y en orden cronológico (la más antigua primero). */
+export function cleanTests(value) {
+  if (!Array.isArray(value)) return [];
+  const byId = new Map();
+  for (const item of value) {
+    const test = cleanTest(item);
+    if (test) byId.set(test.id, test);
+  }
+  return sortTests([...byId.values()]).slice(-MAX_TESTS);
+}
+
+export function sortTests(tests) {
+  return tests.sort((a, b) => (a.date === b.date ? a.id.localeCompare(b.id) : a.date.localeCompare(b.date)));
+}
+
+/** Id corto y ordenable: momento de creación en base 36 más un trozo al azar. */
+export function newTestId(now = Date.now(), random = Math.random) {
+  return `${now.toString(36)}-${Math.floor(random() * 36 ** 4).toString(36).padStart(4, "0")}`;
+}
+
 function cleanTime(value) {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 }
@@ -197,6 +238,7 @@ export function normalizeState(raw) {
   state.segments = cleanSegments(raw.segments) ?? state.segments;
   state.profiles = cleanList(raw.profiles, cleanProfile);
   state.climbs = cleanList(raw.climbs, cleanClimb);
+  state.tests = cleanTests(raw.tests);
   state.updatedAt = cleanTime(raw.updatedAt);
   state.exportedAt = cleanTime(raw.exportedAt);
   return state;
@@ -282,4 +324,55 @@ export function decodeShareHash(hash, base) {
   if (!SUBS.includes(raw.puertoSub)) state.puertoSub = base.puertoSub;
   if (!KINDS.includes(raw.puertoKind)) state.puertoKind = base.puertoKind;
   return state;
+}
+
+/** CdA de una prueba con las condiciones guardadas en ella (no con las de ahora). */
+export function evaluateTest(test) {
+  const n = (id) => parseDecimal(test.fields[id]);
+  return cdaFromPowerAndSpeed({
+    powerW: n("cda-power"),
+    vKmh: n("cda-speed"),
+    riderMassKg: n("mass-rider"),
+    bikeMassKg: n("mass-bike"),
+    altitudeM: n("altitude"),
+    gradePercent: n("grade"),
+    windHeadKmh: n("wind"),
+    etaPercent: n("eta"),
+    crr: n("crr"),
+  });
+}
+
+export const TESTS_CSV_FILE_NAME = "pruebas-cda.csv";
+
+const CSV_COLUMNS = [
+  ["Fecha", (t) => t.date],
+  ["Nota", (t) => t.note],
+  ["Potencia media (W)", (t) => t.fields["cda-power"]],
+  ["Velocidad media (km/h)", (t) => t.fields["cda-speed"]],
+  ["CdA (m²)", (t, r) => (r.ok ? formatPlain(r.cda, 4) : "")],
+  ["Ciclista (kg)", (t) => t.fields["mass-rider"]],
+  ["Bici (kg)", (t) => t.fields["mass-bike"]],
+  ["Altitud (m)", (t) => t.fields.altitude],
+  ["Pendiente (%)", (t) => t.fields.grade],
+  ["Viento en contra (km/h)", (t) => t.fields.wind],
+  ["Pérdidas (%)", (t) => t.fields.eta],
+  ["Crr", (t) => t.fields.crr],
+];
+
+function csvCell(value) {
+  const text = String(value ?? "");
+  return /[;"\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+/**
+ * Hoja de pruebas para Numbers o Excel en español: punto y coma como
+ * separador, coma decimal y BOM para que Excel lea bien las tildes.
+ */
+export function buildTestsCsv(tests) {
+  const lines = [CSV_COLUMNS.map(([label]) => csvCell(label)).join(";")];
+  for (const test of tests) {
+    const result = evaluateTest(test);
+    lines.push(CSV_COLUMNS.map(([, get]) => csvCell(get(test, result))).join(";"));
+  }
+  return `\uFEFF${lines.join("\r\n")}\r\n`;
 }

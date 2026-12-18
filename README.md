@@ -17,7 +17,7 @@ Cuatro modos, con los mismos parámetros de fondo (masas, altitud, viento, pérd
 
 En **Puerto** hay un tercer submodo, **Por tramos**: varios tramos con su distancia y desnivel a potencia constante. Da el tiempo total, la tabla por tramo y cuánto difiere del tiempo calculado con la pendiente media (en un puerto irregular, la media engaña).
 
-El Crr se elige entre Ordu DK (0,00561), Ordu EUS (0,0057), GP5000 (0,00363), GP5000 TT (0,00252) o un valor manual. Todo se recalcula al escribir y se guarda en `localStorage`. **Restablecer** vuelve a los valores de fábrica (sin borrar perfiles ni puertos guardados).
+El Crr se elige entre Ordu DK (0,00561), Ordu EUS (0,0057), GP5000 (0,00363), GP5000 TT (0,00252) o un valor manual. Todo se recalcula al escribir y se guarda en `localStorage`. La página no deja hacer zoom (ni pellizco ni doble toque) para que se comporte como una app. **Restablecer** vuelve a los valores de fábrica (sin borrar perfiles ni puertos guardados).
 
 Además:
 
@@ -25,6 +25,15 @@ Además:
 - **Comparar con B**: cambia ciclista, bici, CdA, Crr o potencia y muestra la diferencia de tiempo, vatios, velocidad o CdA.
 - **Perfiles** (en Parámetros): guardan masas, CdA, cubierta y pérdidas. **Mis puertos**: guardan distancia y desnivel, o los tramos.
 - **Compartir enlace**: el cálculo va en la dirección (`#v=1&m=…`), sin perfiles ni puertos guardados.
+
+## Pruebas de CdA
+
+En la pestaña **CdA**, con la potencia y la velocidad medias de una prueba, **Guardar prueba** la anota con su fecha y una nota (posición, casco, ruedas…). Cada prueba guarda también las condiciones de ese día (masas, altitud, pendiente, viento, pérdidas y Crr), así que su CdA no cambia aunque luego se toquen los Parámetros.
+
+La tarjeta **Pruebas de CdA** muestra la media, la mejor, un gráfico con la evolución en orden cronológico (tocando un punto se ven sus datos) y la lista, de la más reciente a la más antigua.
+
+- **Guardar en iCloud** exporta la copia completa (`calculadora-ciclismo.json`), que incluye todas las pruebas.
+- **Hoja CSV** crea `pruebas-cda.csv` (punto y coma y coma decimal) para abrir en Numbers o Excel.
 
 ## Copia en iCloud y otros dispositivos
 

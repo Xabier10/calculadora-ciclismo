@@ -95,6 +95,32 @@ async function step(name, fn) {
       assert.equal(await page.inputValue("#climb-select"), "Prueba");
     });
 
+    await step("sin zoom", async () => {
+      assert.match(await page.getAttribute('meta[name="viewport"]', "content"), /user-scalable=no/);
+    });
+
+    await step("pruebas de CdA guardadas en orden cronológico", async () => {
+      await page.click("#tab-cda");
+      for (const [date, power, speed] of [["2026-11-20", "230", "36"], ["2026-10-05", "220", "34"]]) {
+        await page.fill("#cda-power", power);
+        await page.fill("#cda-speed", speed);
+        await page.fill("#test-date", date);
+        await page.fill("#test-note", `Prueba ${date}`);
+        await page.click("#test-save");
+      }
+      assert.equal(await page.locator(".tests-chart .dot").count(), 2);
+      // La lista va de la más reciente a la más antigua.
+      assert.deepEqual(await page.locator(".tests-list .test-date").allTextContents(), ["20 nov 26", "5 oct 26"]);
+      // Al guardar queda marcada la última prueba; se elige la otra en la lista.
+      assert.match(await page.textContent("#tests-readout"), /^5 oct 26 · CdA 0,\d{3} m²/);
+      await page.click(".tests-list .test-main >> nth=0");
+      assert.match(await page.textContent("#tests-readout"), /^20 nov 26 · CdA 0,\d{3} m²/);
+      assert.equal(await page.locator(".tests-chart .dot.is-active").count(), 1);
+      const [csv] = await Promise.all([page.waitForEvent("download"), page.click("#tests-csv")]);
+      assert.equal(csv.suggestedFilename(), "pruebas-cda.csv");
+      await page.click("#tab-puerto");
+    });
+
     let exported;
     await step("exportar descarga la copia y la marca al día", async () => {
       assert.equal(await page.isVisible("#export.pending"), true);
@@ -113,6 +139,8 @@ async function step(name, fn) {
       await second.setInputFiles("#import-file", exported);
       await second.waitForFunction(() => document.querySelector("#profile-select").options.length > 1);
       assert.equal(await second.inputValue("#climb-select"), "Prueba");
+      await second.click("#tab-cda");
+      assert.equal(await second.locator(".tests-list li").count(), 2);
       assert.match(await second.textContent("#sync-status"), /al día/);
       await other.close();
     });
