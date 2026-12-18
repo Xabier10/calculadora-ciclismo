@@ -2,7 +2,7 @@
 <html lang="es">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -196,6 +196,35 @@
 
       <section class="result" id="result" aria-label="Resultado"></section>
       <p class="visually-hidden" id="announce" aria-live="polite"></p>
+
+      <section class="card tests only-cda" id="tests" aria-labelledby="tests-title">
+        <h2 class="summary-title" id="tests-title">Pruebas de CdA</h2>
+        <p class="summary-line" id="tests-summary">Sin pruebas todavía.</p>
+        <div class="grid-2 test-entry">
+          <div class="field">
+            <label for="test-date">Fecha de la prueba</label>
+            <div class="control">
+              <input id="test-date" type="date" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="test-note">Nota</label>
+            <div class="control">
+              <input id="test-note" type="text" maxlength="80" enterkeyhint="done" autocomplete="off" placeholder="Acoples, casco…" />
+            </div>
+          </div>
+        </div>
+        <button type="button" class="primary-button" id="test-save">Guardar prueba</button>
+        <div class="tests-chart" id="tests-chart"></div>
+        <p class="chart-readout" id="tests-readout" aria-live="polite"></p>
+        <ol class="tests-list" id="tests-list" aria-label="Pruebas, la más reciente primero"></ol>
+        <div class="actions">
+          <button type="button" class="small-button" id="tests-cloud">Guardar en iCloud</button>
+          <button type="button" class="small-button" id="tests-csv">Hoja CSV</button>
+        </div>
+        <p class="hint">Cada prueba guarda su potencia y velocidad medias y las condiciones de ese día (masas, altitud, pendiente, viento, pérdidas y Crr), así que su CdA no cambia aunque luego toques Parámetros. Para medir bien: tramo llano, sin frenar, ida y vuelta para anular el viento.</p>
+        <p class="hint">«Guardar en iCloud» exporta la copia completa (<b>calculadora-ciclismo.json</b>) con todas las pruebas; «Hoja CSV» crea <b>pruebas-cda.csv</b> para abrirla en Numbers o Excel.</p>
+      </section>
 
       <details class="card" id="compare">
         <summary>

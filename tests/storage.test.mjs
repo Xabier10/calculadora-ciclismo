@@ -4,6 +4,11 @@ import { describe, it } from "node:test";
 import {
   DEFAULTS,
   EXPORT_APP,
+  MAX_TESTS,
+  buildTestsCsv,
+  cleanTests,
+  evaluateTest,
+  newTestId,
   FIELD_IDS,
   buildExport,
   decodeShareHash,
@@ -160,5 +165,75 @@ describe("service worker", () => {
 
   it("todo lo que lista existe", () => {
     for (const file of assets.filter(Boolean)) assert.ok(existsSync(new URL(file, root)), file);
+  });
+});
+
+describe("pruebas de CdA", () => {
+  const fields = {
+    "cda-power": "200",
+    "cda-speed": "35",
+    "mass-rider": "75",
+    "mass-bike": "9",
+    altitude: "0",
+    grade: "0",
+    wind: "0",
+    eta: "3",
+    crr: "0,00363",
+  };
+  const test = (id, date, extra = {}) => ({ id, date, note: "", fields: { ...fields, ...extra } });
+
+  it("el CdA sale de las condiciones guardadas en la prueba", () => {
+    const base = evaluateTest(test("a", "2026-12-01"));
+    assert.equal(base.ok, true);
+    const windy = evaluateTest(test("b", "2026-12-01", { wind: "10" }));
+    assert.ok(windy.cda < base.cda, "con viento en contra la misma potencia da menos CdA");
+    assert.equal(evaluateTest(test("c", "2026-12-01", { "cda-speed": "x" })).ok, false);
+  });
+
+  it("ordena por fecha, quita repetidas y descarta las mal formadas", () => {
+    const tests = cleanTests([
+      test("b", "2026-12-10"),
+      test("a", "2026-11-02"),
+      test("c", "2026-11-02"),
+      test("b", "2026-12-11"),
+      { ...test("d", "2026-13-40") },
+      { ...test("e", "ayer") },
+      { ...test("f", "2026-12-01"), fields: { "cda-power": "200" } },
+      { ...test("UPPER", "2026-12-01") },
+      "x",
+    ]);
+    assert.deepEqual(tests.map((t) => `${t.date}/${t.id}`), ["2026-11-02/a", "2026-11-02/c", "2026-12-11/b"]);
+  });
+
+  it("guarda como mucho MAX_TESTS, las más recientes", () => {
+    const many = Array.from({ length: MAX_TESTS + 5 }, (_, i) =>
+      test(`t${String(i).padStart(4, "0")}`, `2026-01-01`),
+    );
+    const kept = cleanTests(many);
+    assert.equal(kept.length, MAX_TESTS);
+    assert.equal(kept[0].id, "t0005");
+  });
+
+  it("los ids nuevos son válidos y distintos", () => {
+    const a = newTestId(1000, () => 0.1);
+    const b = newTestId(1000, () => 0.2);
+    assert.notEqual(a, b);
+    assert.equal(cleanTests([test(a, "2026-01-01")]).length, 1);
+  });
+
+  it("viajan en la copia exportada pero no en el enlace", () => {
+    const state = normalizeState({ tests: [test("a", "2026-12-01")] });
+    assert.equal(parseImport(JSON.stringify(buildExport(state))).state.tests.length, 1);
+    assert.equal(encodeShareHash(state).includes("2026-12-01"), false);
+    assert.equal(decodeShareHash(`#${encodeShareHash(state)}`, state).tests.length, 1);
+  });
+
+  it("la hoja CSV usa punto y coma, coma decimal y comillas cuando hace falta", () => {
+    const csv = buildTestsCsv([{ ...test("a", "2026-12-01"), note: 'Casco "aero"; acoples' }]);
+    assert.ok(csv.startsWith("\uFEFFFecha;Nota;"));
+    const row = csv.trim().split("\r\n")[1].split(";");
+    assert.equal(row[0], "2026-12-01");
+    assert.match(csv, /"Casco ""aero""; acoples"/);
+    assert.match(csv, /;0,\d{1,4};75;9;/);
   });
 });

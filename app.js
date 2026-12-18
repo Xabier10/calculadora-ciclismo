@@ -16,15 +16,22 @@ import {
   COMPARE_FIELD_IDS,
   EXPORT_FILE_NAME,
   FIELD_IDS,
+  MAX_TESTS,
   PROFILE_FIELD_IDS,
   STORAGE_KEY,
+  TESTS_CSV_FILE_NAME,
+  TEST_FIELD_IDS,
   buildExport,
+  buildTestsCsv,
   decodeShareHash,
   defaultState,
   encodeShareHash,
+  evaluateTest,
   formatPlain,
+  newTestId,
   normalizeState,
   parseImport,
+  sortTests,
   stateFingerprint,
 } from "./storage.js";
 
@@ -42,6 +49,7 @@ let lastFingerprint = null;
 let quiet = false;
 let announceTimer = 0;
 let toastTimer = 0;
+let activeTestId = null;
 
 /* ---------- Formato ---------- */
 
@@ -171,6 +179,7 @@ function applyState(next) {
   syncAllMirrors();
   renderSegments();
   applyChrome();
+  activeTestId = null;
 }
 
 /* ---------- Validación visual ---------- */
@@ -659,8 +668,10 @@ function recalc(editedId) {
   if (result.ok) renderResult(calc.kind, result);
   else showError(result.error);
   renderCompare(calc, result);
+  $("test-save").disabled = !(calc.kind === "cda" && result.ok);
 
   renderLibraries();
+  renderTests();
   persist();
 }
 
@@ -880,6 +891,238 @@ function deleteClimb() {
   recalc();
 }
 
+
+/* ---------- Pruebas de CdA ---------- */
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function svg(tag, attrs = {}, text) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function todayISO(date = new Date()) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+const testDateFormat = new Intl.DateTimeFormat("es-ES", {
+  day: "numeric",
+  month: "short",
+  year: "2-digit",
+  timeZone: "UTC",
+});
+
+function formatTestDate(iso) {
+  return testDateFormat.format(new Date(`${iso}T00:00:00Z`));
+}
+
+function testDetail(test) {
+  const parts = [`${test.fields["cda-power"]} W`, `${test.fields["cda-speed"]} km/h`];
+  if (test.note) parts.push(test.note);
+  return parts.join(" · ");
+}
+
+/** Escala del eje del CdA con divisiones redondas (0,005, 0,01, 0,02…). */
+function cdaScale(values) {
+  let min = Math.min(...values);
+  let max = Math.max(...values);
+  const pad = Math.max((max - min) * 0.15, 0.006);
+  min -= pad;
+  max += pad;
+  const step = [0.005, 0.01, 0.02, 0.025, 0.05, 0.1, 0.2, 0.5].find((s) => (max - min) / s <= 4) ?? 0.5;
+  min = Math.max(0, Math.floor(min / step) * step);
+  max = Math.ceil(max / step) * step;
+  const ticks = [];
+  for (let v = min; v <= max + step / 2; v += step) ticks.push(Number(v.toFixed(4)));
+  return { min, max, ticks, digits: step >= 0.05 ? 2 : 3 };
+}
+
+function renderTestsChart(points) {
+  const box = $("tests-chart");
+  if (points.length === 0) {
+    box.replaceChildren();
+    return;
+  }
+  const width = Math.max(260, Math.round(box.clientWidth || $("tests").clientWidth - 28 || 320));
+  const height = 180;
+  const m = { top: 18, right: 16, bottom: 24, left: 42 };
+  const plotW = width - m.left - m.right;
+  const plotH = height - m.top - m.bottom;
+  const scale = cdaScale(points.map((p) => p.result.cda));
+  // Las pruebas se reparten por orden cronológico; el eje dice la primera y la última fecha.
+  const x = (i) => m.left + (points.length === 1 ? plotW / 2 : (i * plotW) / (points.length - 1));
+  const y = (v) => m.top + ((scale.max - v) / (scale.max - scale.min)) * plotH;
+
+  const root = svg("svg", {
+    viewBox: `0 0 ${width} ${height}`,
+    role: "img",
+    "aria-label": `Evolución del CdA en ${points.length} pruebas, de la más antigua a la más reciente`,
+  });
+  for (const tick of scale.ticks) {
+    root.append(
+      svg("line", { class: "grid", x1: m.left, x2: width - m.right, y1: y(tick), y2: y(tick) }),
+      svg("text", { class: "axis-label", x: m.left - 6, y: y(tick) + 4, "text-anchor": "end" }, formatNumber(tick, scale.digits)),
+    );
+  }
+  root.append(
+    svg("text", { class: "axis-label", x: x(0), y: height - 6, "text-anchor": points.length === 1 ? "middle" : "start" }, formatTestDate(points[0].test.date)),
+  );
+  if (points.length > 1) {
+    root.append(
+      svg("text", { class: "axis-label", x: x(points.length - 1), y: height - 6, "text-anchor": "end" }, formatTestDate(points.at(-1).test.date)),
+    );
+    const mean = points.reduce((sum, p) => sum + p.result.cda, 0) / points.length;
+    root.append(
+      svg("line", { class: "mean", x1: m.left, x2: width - m.right, y1: y(mean), y2: y(mean) }),
+      svg("text", { class: "axis-label", x: width - m.right, y: y(mean) - 4, "text-anchor": "end" }, "media"),
+    );
+    root.append(
+      svg("polyline", { class: "series", points: points.map((p, i) => `${x(i)},${y(p.result.cda)}`).join(" ") }),
+    );
+  }
+  const crosshair = svg("line", { class: "crosshair", x1: 0, x2: 0, y1: m.top, y2: m.top + plotH, visibility: "hidden" });
+  root.append(crosshair);
+  points.forEach((p, i) => {
+    root.append(svg("circle", { class: "dot", cx: x(i), cy: y(p.result.cda), r: 4, "data-dot": p.test.id }));
+  });
+  // Etiqueta directa solo en la última prueba.
+  // Va al lado contrario de donde llega la línea para no pisarla.
+  const last = points.at(-1);
+  const lastX = x(points.length - 1);
+  const lastY = y(last.result.cda);
+  const comesFromAbove = points.length > 1 && points.at(-2).result.cda > last.result.cda;
+  const labelY = comesFromAbove ? Math.min(lastY + 20, m.top + plotH - 4) : Math.max(lastY - 10, m.top + 2);
+  root.append(
+    svg(
+      "text",
+      { class: "direct-label", x: lastX - (points.length === 1 ? 0 : 6), y: labelY, "text-anchor": points.length === 1 ? "middle" : "end" },
+      formatNumber(last.result.cda, 3),
+    ),
+  );
+  // Zonas de toque más anchas que los puntos: una columna por prueba.
+  const slot = points.length === 1 ? plotW : plotW / (points.length - 1);
+  points.forEach((p, i) => {
+    const hit = svg("rect", {
+      class: "hit",
+      x: Math.max(m.left - 8, x(i) - slot / 2),
+      y: 0,
+      width: Math.min(slot, plotW + 16),
+      height,
+      "data-hit": p.test.id,
+    });
+    hit.addEventListener("pointerenter", () => setActiveTest(p.test.id));
+    hit.addEventListener("click", () => setActiveTest(p.test.id));
+    root.append(hit);
+  });
+  root.addEventListener("pointerleave", (event) => {
+    if (event.pointerType === "mouse") setActiveTest(null);
+  });
+  box.replaceChildren(root);
+  box._geometry = { x, ids: points.map((p) => p.test.id), crosshair };
+}
+
+function setActiveTest(id) {
+  activeTestId = id && state.tests.some((t) => t.id === id) ? id : null;
+  const box = $("tests-chart");
+  for (const dot of box.querySelectorAll(".dot")) dot.classList.toggle("is-active", dot.dataset.dot === activeTestId);
+  const geometry = box._geometry;
+  if (geometry) {
+    const index = geometry.ids.indexOf(activeTestId);
+    geometry.crosshair.setAttribute("visibility", index >= 0 ? "visible" : "hidden");
+    if (index >= 0) {
+      geometry.crosshair.setAttribute("x1", geometry.x(index));
+      geometry.crosshair.setAttribute("x2", geometry.x(index));
+    }
+  }
+  for (const item of $("tests-list").children) item.classList.toggle("is-active", item.dataset.testId === activeTestId);
+  let text = "";
+  const test = state.tests.find((t) => t.id === activeTestId);
+  if (test) {
+    const result = evaluateTest(test);
+    text = `${formatTestDate(test.date)} · CdA ${result.ok ? `${formatNumber(result.cda, 3)} m²` : "—"} · ${testDetail(test)}`;
+  }
+  const readout = $("tests-readout");
+  if (readout.textContent !== text) readout.textContent = text;
+}
+
+function renderTests() {
+  const items = state.tests.map((test) => ({ test, result: evaluateTest(test) }));
+  const valid = items.filter((item) => item.result.ok);
+  let summary = "Sin pruebas todavía. Calcula un CdA y pulsa «Guardar prueba».";
+  if (valid.length) {
+    const mean = valid.reduce((sum, item) => sum + item.result.cda, 0) / valid.length;
+    const best = valid.reduce((a, b) => (b.result.cda < a.result.cda ? b : a));
+    summary =
+      valid.length === 1
+        ? `1 prueba · CdA ${formatNumber(best.result.cda, 3)} m²`
+        : `${valid.length} pruebas · media ${formatNumber(mean, 3)} · mejor ${formatNumber(best.result.cda, 3)} (${formatTestDate(best.test.date)})`;
+  }
+  $("tests-summary").textContent = summary;
+  if (state.mode === "cda") renderTestsChart(valid);
+
+  const rows = [...items].reverse().map(({ test, result }) => {
+    const item = el("li");
+    item.dataset.testId = test.id;
+    const main = el("button", "test-main");
+    main.type = "button";
+    main.dataset.showTest = test.id;
+    main.append(el("span", "test-date", formatTestDate(test.date)), el("span", "test-detail", testDetail(test)));
+    const value = el("span", "test-cda", result.ok ? formatNumber(result.cda, 3) : "—");
+    if (!result.ok) value.title = result.error;
+    const remove = el("button", "remove", "×");
+    remove.type = "button";
+    remove.dataset.removeTest = test.id;
+    remove.setAttribute("aria-label", `Borrar la prueba del ${formatTestDate(test.date)}`);
+    item.append(main, value, remove);
+    return item;
+  });
+  $("tests-list").replaceChildren(...rows);
+  $("tests-csv").disabled = state.tests.length === 0;
+  setActiveTest(activeTestId);
+}
+
+function saveTest() {
+  const date = $("test-date").value || todayISO();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    toast("La fecha no es válida.");
+    return;
+  }
+  if (state.tests.length >= MAX_TESTS) {
+    toast(`Como mucho ${MAX_TESTS} pruebas. Borra alguna antigua.`);
+    return;
+  }
+  const fields = {};
+  for (const id of TEST_FIELD_IDS) fields[id] = $(id).value.trim();
+  const note = $("test-note").value.trim().replace(/\s+/g, " ").slice(0, 80);
+  const test = { id: newTestId(), date, note, fields };
+  const result = evaluateTest(test);
+  if (!result.ok) {
+    toast(result.error);
+    return;
+  }
+  state.tests = sortTests([...state.tests, test]);
+  activeTestId = test.id;
+  $("test-note").value = "";
+  recalc();
+  toast(`Prueba guardada · CdA ${formatNumber(result.cda, 3)} m²`);
+}
+
+function deleteTest(id) {
+  const test = state.tests.find((t) => t.id === id);
+  if (!test || !window.confirm(`¿Borrar la prueba del ${formatTestDate(test.date)}?`)) return;
+  state.tests = state.tests.filter((t) => t.id !== id);
+  recalc();
+}
+
+async function exportTestsCsv() {
+  if (state.tests.length === 0) return;
+  const how = await shareOrDownload(buildTestsCsv(state.tests), TESTS_CSV_FILE_NAME, "text/csv");
+  if (how) toast(how === "shared" ? "Hoja lista" : `Descargado ${TESTS_CSV_FILE_NAME}`);
+}
+
 /* ---------- Guardar, exportar, importar, compartir ---------- */
 
 function persist() {
@@ -924,35 +1167,45 @@ function toast(message) {
   }, 2600);
 }
 
-function download(text) {
-  const blob = new Blob([text], { type: "application/json" });
+function download(text, name, type) {
+  const blob = new Blob([text], { type });
   const url = URL.createObjectURL(blob);
   const link = el("a");
   link.href = url;
-  link.download = EXPORT_FILE_NAME;
+  link.download = name;
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-async function exportData() {
-  const now = Date.now();
-  const text = JSON.stringify(buildExport(collectState(), now), null, 2);
-  let shared = false;
+/**
+ * En iOS abre la hoja de compartir («Guardar en Archivos» → iCloud Drive);
+ * donde no se puede compartir un archivo, lo descarga.
+ * Devuelve "shared", "downloaded" o null si se canceló.
+ */
+async function shareOrDownload(text, name, type) {
   if (typeof File === "function" && navigator.canShare) {
-    const file = new File([text], EXPORT_FILE_NAME, { type: "application/json" });
+    const file = new File([text], name, { type });
     if (navigator.canShare({ files: [file] })) {
       try {
-        // En iOS abre la hoja de compartir: «Guardar en Archivos» → iCloud Drive.
         await navigator.share({ files: [file] });
-        shared = true;
+        return "shared";
       } catch (error) {
-        if (error?.name === "AbortError") return;
+        if (error?.name === "AbortError") return null;
       }
     }
   }
-  if (!shared) download(text);
+  download(text, name, type);
+  return "downloaded";
+}
+
+async function exportData() {
+  const now = Date.now();
+  const text = JSON.stringify(buildExport(collectState(), now), null, 2);
+  const how = await shareOrDownload(text, EXPORT_FILE_NAME, "application/json");
+  if (!how) return;
+  const shared = how === "shared";
   state.exportedAt = now;
   if (state.updatedAt > now) state.updatedAt = now;
   persist();
@@ -975,7 +1228,7 @@ async function importFile(file) {
   }
   const incoming = parsed.state;
   const when = formatDate(incoming.exportedAt || incoming.updatedAt);
-  let message = `¿Importar la copia${when ? ` del ${when}` : ""}? Sustituye los datos, perfiles y puertos de este dispositivo.`;
+  let message = `¿Importar la copia${when ? ` del ${when}` : ""}? Sustituye los datos, perfiles, puertos y pruebas de este dispositivo.`;
   const localPending = state.updatedAt > state.exportedAt;
   if (localPending && state.updatedAt > (incoming.exportedAt || incoming.updatedAt)) {
     message += `\n\nOjo: aquí hay cambios del ${formatDate(state.updatedAt)}, más recientes que la copia, que no has exportado.`;
@@ -1096,7 +1349,8 @@ function init() {
       recalc();
       return;
     }
-    if (!target.id || target.type === "file" || target.id === "climb-select" || target.id === "profile-select") return;
+    if (!target.id || target.type === "file" || target.id.startsWith("test-")) return;
+    if (target.id === "climb-select" || target.id === "profile-select") return;
     copyMirrors(target.id);
     if (target.id === "crr-preset") applyPreset(true);
     recalc(target.id);
@@ -1121,6 +1375,10 @@ function init() {
     if (target.classList.contains("sign")) {
       const input = target.dataset.signFor ? $(target.dataset.signFor) : target.parentElement.querySelector("input");
       if (input && !input.disabled) toggleSign(input);
+    } else if (target.dataset.removeTest != null) {
+      deleteTest(target.dataset.removeTest);
+    } else if (target.dataset.showTest != null) {
+      setActiveTest(target.dataset.showTest === activeTestId ? null : target.dataset.showTest);
     } else if (target.dataset.removeSeg != null) {
       if (state.segments.length <= 1) return;
       state.segments.splice(Number(target.dataset.removeSeg), 1);
@@ -1175,7 +1433,35 @@ function init() {
   });
   $("share").addEventListener("click", shareLink);
   $("reset").addEventListener("click", resetAll);
+  $("test-date").value = todayISO();
+  $("test-date").max = todayISO();
+  $("test-save").addEventListener("click", saveTest);
+  $("tests-cloud").addEventListener("click", exportData);
+  $("tests-csv").addEventListener("click", exportTestsCsv);
+  let resizeTimer = 0;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(renderTests, 150);
+  });
+  preventZoom();
   registerServiceWorker();
+}
+
+/**
+ * Sin zoom: iOS ignora user-scalable=no en Safari, así que se bloquea el
+ * pellizco a mano. El doble toque ya lo quita touch-action en styles.css.
+ */
+function preventZoom() {
+  for (const type of ["gesturestart", "gesturechange", "gestureend"]) {
+    document.addEventListener(type, (event) => event.preventDefault(), { passive: false });
+  }
+  document.addEventListener(
+    "touchmove",
+    (event) => {
+      if (event.touches.length > 1) event.preventDefault();
+    },
+    { passive: false },
+  );
 }
 
 init();
